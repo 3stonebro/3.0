@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bitcoin dashboards</title>
+  <link rel="icon" href="/shared/favicon.svg">
+  <link rel="stylesheet" href="/shared/styles.css">
+  <link rel="stylesheet" href="/shared/home.css">
+</head>
+<body>
+  <main class="wrap">
+    <header><span class="badge">₿</span> Bitcoin <span id="date"></span></header>
+    <h1>Bitcoin dashboards</h1>
+    <p>Explore Bitcoin’s valuation against its cost basis and long-term price trend.</p>
+    <section aria-label="Dashboards">
+      <a href="/mvrv/">
+        <span class="kicker">On-chain valuation</span>
+        <h2>MVRV Z-Score <span>↗</span></h2>
+        <p>Compare market value with realized value and explore previous market lows.</p>
+        <div id="mvrv"></div>
+      </a>
+      <a href="/200wma/">
+        <span class="kicker">Price trend</span>
+        <h2>200-week MA <span>↗</span></h2>
+        <p>Measure the gap between Bitcoin’s price and its 200-week moving average.</p>
+        <div id="average"></div>
+      </a>
+    </section>
+    <footer><a href="/legacy/mvrv/">Classic MVRV dashboard <span>↗</span></a></footer>
+  </main>
+  <script type="module" src="/shared/home.js"></script>
+</body>
+</html>

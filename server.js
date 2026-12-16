@@ -1,0 +1,330 @@
+import { compute, detectCycles, detectDrawdown, round } from './lib/mvrv/model.js'
+import { publish } from './lib/200wma/model.js'
+let weekly
+let lastWeeklyDay
+function updateWeekly(rows) {
+  try {
+    if (lastWeeklyDay && rows.at(-1)?.time.slice(0,10) < lastWeeklyDay) throw Error('Older history')
+    weekly = publish(rows)
+    lastWeeklyDay = JSON.parse(weekly.json).latest.date
+    return true
+  } catch (err) {
+    console.error('200W MA refresh failed:', err.message)
+  }
+}
+
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.join(__dirname, "public");
+const CACHE = path.join(__dirname, "data", "history.json");
+const PORT = Number(process.env.PORT) || 8787;
+const DISPLAY_FROM = "2011-01-01";
+const HISTORY_URL =
+  "https://community-api.coinmetrics.io/v4/timeseries/asset-metrics" +
+  "?assets=btc&metrics=PriceUSD,CapMrktCurUSD,CapMVRVCur,SplyCur" +
+  "&frequency=1d&start_time=2010-07-18&page_size=10000&paging_from=start";
+
+const state = {
+  ready: false,
+  dailyAsOf: null,
+  std: null,
+  realizedCap: null,
+  supply: null,
+  last: null,
+  seriesJSON: null,
+};
+
+function applySeries(series) {
+  const last = series[series.length - 1];
+  const cycles = detectCycles(series);
+  const drawdown = detectDrawdown(series);
+  const shallower = cycles.every((cycle, i) => i === 0 || cycle.z > cycles[i - 1].z);
+  const shown = series.filter((point) => point.t >= DISPLAY_FROM);
+  const payload = {
+    dailyAsOf: last.t,
+    historyFrom: "2010-07-18",
+    std: last.std,
+    realizedCap: last.rc,
+    supply: last.supply,
+    last: {
+      t: last.t,
+      price: last.price,
+      z: last.z,
+      mvrv: last.mvrv,
+      mc: last.mc,
+      rc: last.rc,
+    },
+    cycles,
+    drawdown,
+    shallower,
+    t: shown.map((p) => p.t),
+    price: shown.map((p) => round(p.price, p.price >= 100 ? 2 : 6)),
+    z: shown.map((p) => round(p.z, 5)),
+    mc: shown.map((p) => Math.round(p.mc)),
+    rc: shown.map((p) => Math.round(p.rc)),
+    mvrv: shown.map((p) => round(p.mvrv, 5)),
+  };
+  state.ready = true;
+  state.dailyAsOf = last.t;
+  state.std = last.std;
+  state.realizedCap = last.rc;
+  state.supply = last.supply;
+  state.last = last;
+  state.seriesJSON = JSON.stringify(payload);
+
+  const dir = path.join(__dirname, "output", "mvrv")
+  try {
+    fs.mkdirSync(dir,{recursive:true})
+    const file = path.join(dir,"series.json")
+    fs.writeFileSync(file+"."+process.pid,state.seriesJSON)
+    fs.renameSync(file+"."+process.pid,file)
+  } catch (error) { console.error("MVRV export failed:", error.message) }
+
+  const implied = (z) => (last.rc + z * last.std) / last.supply;
+  const brief = cycles
+    .map((c) => `${c.date} ${c.z.toFixed(3)}`)
+    .join(" | ");
+  console.log(
+    `close ${last.t}  Z ${last.z.toFixed(3)}  price $${Math.round(last.price).toLocaleString("en-US")}`
+  );
+  console.log(`lows  ${brief}`);
+  console.log(
+    `drawdown ${drawdown.date} ${drawdown.z.toFixed(3)}   2022-level today $${Math.round(implied(-0.36)).toLocaleString("en-US")}`
+  );
+}
+
+async function fetchHistory() {
+  const rows = [];
+  let url = HISTORY_URL;
+  for (let page = 0; url && page < 20; page += 1) {
+    const response = await fetch(url, {
+      headers: { accept: "application/json", "user-agent": "mvrv-zscore-local" },
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!response.ok) throw new Error(`Coin Metrics ${response.status}`);
+    const body = await response.json();
+    rows.push(...(body.data || []));
+    url = body.next_page_url || null;
+  }
+  if (rows.length < 1000) throw new Error(`short history (${rows.length} rows)`);
+  return rows;
+}
+
+function saveCache(rows) {
+  fs.mkdirSync(path.dirname(CACHE), { recursive: true });
+  const tmp = CACHE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(rows));
+  fs.renameSync(tmp, CACHE);
+}
+
+function loadCache() {
+  try {
+    const rows = JSON.parse(fs.readFileSync(CACHE, "utf8")).filter(r => r.time.slice(0,10) < new Date().toISOString().slice(0,10));
+    if (Array.isArray(rows) && rows.length > 1000) return rows;
+  } catch {
+    // first run
+  }
+  return null;
+}
+
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    const rows = (await fetchHistory()).filter(r => r.time.slice(0,10) < new Date().toISOString().slice(0,10));
+    if (!updateWeekly(rows)) throw Error("Daily history rejected, retaining cache");
+    saveCache(rows);
+    applySeries(compute(rows));
+  } finally {
+    refreshing = false;
+  }
+}
+
+let spotCache = { usd: null, source: null, at: 0, live: false };
+
+async function fetchSpot() {
+  const attempts = [
+    async () => {
+      const response = await fetch("https://api.coinbase.com/v2/prices/BTC-USD/spot", {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error("coinbase");
+      const body = await response.json();
+      return { usd: Number(body.data.amount), source: "Coinbase" };
+    },
+    async () => {
+      const response = await fetch(
+        "https://api.kraken.com/0/public/Ticker?pair=XBTUSD",
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (!response.ok) throw new Error("kraken");
+      const body = await response.json();
+      const usd = Number(body.result.XXBTZUSD.c[0]);
+      return { usd, source: "Kraken" };
+    },
+  ];
+  let lastError = null;
+  for (const attempt of attempts) {
+    try {
+      const quote = await attempt();
+      if (quote.usd > 0) return quote;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("no spot");
+}
+
+async function getSpot() {
+  if (spotCache.usd && Date.now() - spotCache.at < 5000) return spotCache;
+  try {
+    const quote = await fetchSpot();
+    spotCache = { usd: quote.usd, source: quote.source, at: Date.now(), live: true };
+  } catch (error) {
+    if (state.last) {
+      spotCache = {
+        usd: spotCache.usd || state.last.price,
+        source: spotCache.live ? spotCache.source : "last daily close",
+        at: spotCache.at || Date.now(),
+        live: false,
+        error: String(error),
+      };
+    }
+  }
+  return spotCache;
+}
+
+function buildLive(spot) {
+  const price = spot.usd ?? state.last.price;
+  const marketCap = price * state.supply;
+  return {
+    dailyAsOf: state.dailyAsOf,
+    price,
+    spotAt: spot.at,
+    spotSource: spot.source,
+    spotLive: Boolean(spot.live),
+    marketCap,
+    realizedCap: state.realizedCap,
+    realizedPrice: state.realizedCap / state.supply,
+    std: state.std,
+    supply: state.supply,
+    z: (marketCap - state.realizedCap) / state.std,
+    mvrv: marketCap / state.realizedCap,
+    prevClose: state.last.price,
+    prevZ: state.last.z,
+    date: new Date().toISOString().slice(0, 10),
+  };
+}
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+};
+
+function send(res, status, body, type) {
+  res.writeHead(status, {
+    "content-type": type,
+    "cache-control": "no-store",
+  });
+  res.end(body);
+}
+
+function handler(req, res) {
+  const url = new URL(req.url, "http://localhost");
+  if (url.pathname === "/api/200wma" || url.pathname === "/api/200wma.csv") {
+    if (!weekly) return send(res, 503, "History unavailable", "text/plain")
+    const csv = url.pathname.endsWith(".csv")
+    return send(res, 200, csv ? weekly.csv : weekly.json, csv ? "text/csv" : "application/json")
+  }
+  if (url.pathname === "/api/series") {
+    if (!state.seriesJSON) {
+      send(res, 503, JSON.stringify({ error: "warming" }), "application/json");
+      return;
+    }
+    send(res, 200, state.seriesJSON, "application/json; charset=utf-8");
+    return;
+  }
+  if (url.pathname === "/api/live") {
+    getSpot()
+      .then((spot) => {
+        if (!state.ready) {
+          send(res, 503, JSON.stringify({ error: "warming" }), "application/json");
+          return;
+        }
+        send(res, 200, JSON.stringify(buildLive(spot)), "application/json; charset=utf-8");
+      })
+      .catch((error) => {
+        send(res, 500, JSON.stringify({ error: error.message }), "application/json");
+      });
+    return;
+  }
+
+  let pathname = decodeURIComponent(url.pathname);
+  if (pathname === "/") pathname = "/index.html"
+  if (pathname === "/legacy/mvrv") {
+    res.writeHead(302, {location: "/legacy/mvrv/"})
+    return res.end()
+  }
+  if (pathname.startsWith("/legacy/mvrv/")) {
+    const name = pathname.slice("/legacy/mvrv/".length) || "index.html"
+    if (name === "btc.json") {
+      const rows = (loadCache() || []).map(r => [r.time.slice(0,10), +r.CapMrktCurUSD,
+        r.CapMrktCurUSD / r.CapMVRVCur, +r.SplyCur])
+      if (!rows.length) return send(res,503,"History unavailable","text/plain")
+      return send(res,200,JSON.stringify({updated:fs.statSync(CACHE).mtime,rows}),"application/json")
+    }
+    if (!["index.html","app.js","style.css","model.js"].includes(name))
+      return send(res,404,"Not found","text/plain")
+    return send(res,200,fs.readFileSync(path.join(__dirname,"legacy","mvrv",name)),TYPES[path.extname(name)])
+  }
+  if (/^\/(mvrv|200wma)\/?$/.test(pathname)) pathname = pathname.replace(/\/?$/, "/index.html")
+  if (pathname === "/app.js") pathname = "/mvrv/app.js"
+  if (pathname === "/styles.css" || pathname === "/favicon.svg") pathname = "/shared"+pathname
+  const file = path.normalize(path.join(PUBLIC, pathname));
+  if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    send(res, 404, "Not found", "text/plain; charset=utf-8");
+    return;
+  }
+  send(res, 200, fs.readFileSync(file), TYPES[path.extname(file)] || "application/octet-stream");
+}
+
+function listen(port) {
+  const server = http.createServer(handler);
+  server.on("error", (error) => {
+    if (error.code === "EADDRINUSE" && port < PORT + 10) {
+      listen(port + 1);
+      return;
+    }
+    console.error(error);
+    process.exit(1);
+  });
+  server.listen(port, () => {
+    console.log(`Bitcoin dashboards  http://localhost:${port}/mvrv/  http://localhost:${port}/200wma/`);
+  });
+}
+
+const cached = loadCache();
+if (cached) {
+  updateWeekly(cached);
+  applySeries(compute(cached));
+  listen(PORT);
+  refresh().catch((error) => console.error("refresh failed:", error.message));
+} else {
+  refresh()
+    .then(() => listen(PORT))
+    .catch((error) => {
+      console.error(error);
+      process.exit(1);
+    });
+}
+
+setInterval(() => {
+  refresh().catch((error) => console.error("refresh failed:", error.message));
+}, 10 * 60 * 1000);

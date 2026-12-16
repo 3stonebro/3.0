@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#080807" />
+  <title>Bitcoin MVRV Z-Score</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/shared/styles.css" />
+  <link rel="icon" href="/shared/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <main class="wrap">
+    <nav><a href="/">← Home</a><a href="/mvrv/" aria-current="page">MVRV Z-Score</a><a href="/200wma/">200-week MA</a></nav>
+  <div id="boot" class="boot">Loading Bitcoin’s on-chain series…</div>
+
+    <div id="app" hidden>
+    <header class="top">
+      <div class="brand">
+        <p class="kicker">Bitcoin</p>
+        <h1>MVRV Z-Score</h1>
+      </div>
+      <div class="spotblock">
+        <span class="kicker">Current Z-score</span>
+        <div class="zv num" id="now-z">—</div>
+      </div>
+    </header>
+    <p class="status" id="status" role="status"></p>
+    <section class="comparison num" aria-label="Current Bitcoin price versus Realized price">
+      <div>BTC market price<b id="spot"></b><small><span id="spot-pulse" class="pulse" aria-hidden="true"></span> <span id="spot-meta"></span></small><small id="chg"></small></div>
+      <div>Realized price<b id="average"></b><small id="benchmark-date"></small></div>
+      <div>Price vs. realized price<b id="distance"></b><small id="difference"></small></div>
+    </section>
+
+    <section class="answer" aria-label="Price scenario">
+      <div aria-live="polite">
+        <p class="answer-kicker" id="answer-kicker"></p>
+        <p class="answer-px num" id="answer-px"></p>
+        <p class="answer-sub" id="answer-sub"></p>
+        <p class="answer-detail" id="answer-detail"></p>
+      </div>
+      <div class="slider-block">
+        <div class="slider-label">
+          <label for="target">Target Z-score</label>
+          <span><input id="target" type="number" step="any" ></span>
+        </div>
+        <div class="slider-wrap">
+          <div class="ticks" id="ticks"></div>
+          <input id="z" aria-label="Target Z-score" type="range" step="0.005">
+        </div>
+        <div class="slider-ends"><span id="min"></span><button id="zero">At realized price</button><span id="max"></span></div>
+        <button class="reset" id="reset-gap">↺ Reset to current Z-score</button>
+      </div>
+    </section>
+    <section id="year-lows" aria-label="Yearly lows"></section>
+    <article class="card">
+      <header class="card-head">
+        <div class="card-title">
+          <span class="badge" aria-hidden="true">₿</span>
+          <div>
+            <h2>Bitcoin MVRV Z-Score</h2>
+            <p>Market cap and realized cap · USD · Log scale</p>
+          </div>
+        </div>
+        <div id="ranges"><button>1Y</button><button>4Y</button><button aria-pressed="true">All</button></div>
+      </header>
+      <div class="plot" id="plot" role="img" aria-label="Bitcoin market cap, realized cap, and MVRV Z-score since 2011">
+        <canvas id="base"></canvas>
+        <canvas id="overlay"></canvas>
+        <div id="tip" class="tip" hidden></div>
+      </div>
+      <footer class="legend">
+        <span><i class="swatch realized"></i>Realized cap</span>
+        <span><i class="swatch market"></i>Market cap</span>
+        <span><i class="swatch zscore"></i>Z-score</span>
+        <span class="asof" id="asof"></span>
+      </footer>
+        <div class="readout">
+          <div class="readout-z num" id="readout-z">—</div>
+          <div class="readout-k" id="readout-k"></div>
+        </div>
+
+    </article>
+
+    <details class="method"><summary>Downloads</summary>
+      <a href="/api/series" download="btc-mvrv.json">JSON</a>
+    </details>
+    <details class="method">
+      <summary>How this number is built</summary>
+      <div id="method"></div>
+    </details>
+  </div>
+  </main>
+
+  <script src="/mvrv/app.js" type="module"></script>
+</body>
+</html>
