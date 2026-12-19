@@ -12,11 +12,11 @@
   <main class="wrap">
     <header><span class="badge">₿</span> Bitcoin <span id="date"></span></header>
     <h1>Bitcoin dashboards</h1>
-    <p>Explore Bitcoin’s valuation against its cost basis and long-term price trend.</p>
+    <p>Explore Bitcoin’s valuation against its cost basis, its long-term price trend, and market sentiment.</p>
     <section aria-label="Dashboards">
       <a href="/mvrv/">
         <span class="kicker">On-chain valuation</span>
-        <h2>MVRV Z-Score <span>↗</span></h2>
+        <h2>MVRV Z&#8209;Score <span>↗</span></h2>
         <p>Compare market value with realized value and explore previous market lows.</p>
         <div id="mvrv"></div>
       </a>
@@ -26,8 +26,13 @@
         <p>Measure the gap between Bitcoin’s price and its 200-week moving average.</p>
         <div id="average"></div>
       </a>
+      <a href="/fng/">
+        <span class="kicker">Sentiment</span>
+        <h2>Fear &amp; Greed <span>↗</span></h2>
+        <p>See how long the index stays in each band, and how fast it moves against the Bitcoin price.</p>
+        <div id="fng"></div>
+      </a>
     </section>
-    <footer><a href="/legacy/mvrv/">Classic MVRV dashboard <span>↗</span></a></footer>
   </main>
   <script type="module" src="/shared/home.js"></script>
 </body>

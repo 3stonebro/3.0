@@ -43,11 +43,46 @@ function preview(id, points, caption) {
     </svg>`
 }
 
+const BAND_COLORS=['#8c3030','#c45c49','#d98962','#e0b15a','#cabb7a','#a8b86a','#6aaa72','#3d9468','#217a58','#145c42']
+
+function sentiment(data){
+  const el=document.getElementById('fng')
+  const max=Math.max(...data.bands.map(band=>band.days),1)
+  const latest=data.latest
+  const bars=data.bands.map((band,i)=>{
+    const h=140*band.days/max
+    const x=18+i*35
+    const y=156-h
+    const fill=i===latest.band?'#f0c56a':BAND_COLORS[i]
+    return `<rect x="${x}" y="${y.toFixed(1)}" width="26" height="${Math.max(h,2).toFixed(1)}" rx="3" fill="${fill}"/>
+      <text x="${x+13}" y="172" text-anchor="middle">${band.min}</text>`
+  }).join('')
+  const tone=latest.value<=25?'var(--down)':latest.value>=75?'var(--up)':'var(--gold-2)'
+  el.innerHTML=`<b style="color:${tone}">${latest.value}</b><small>${latest.classification} · Full history</small>
+    <svg viewBox="0 0 370 185" role="img" aria-label="Days spent in each Fear and Greed band from ${data.from} through ${data.to}. Latest reading ${latest.value}, ${latest.classification}.">
+      ${bars}
+    </svg>`
+}
+
 async function load(){
   const [m,w]=await Promise.all(['/api/series','/api/200wma'].map(async url=>(await fetch(url)).json()))
   document.getElementById('date').textContent=m.dailyAsOf===w.latest.date?'Daily close · '+m.dailyAsOf+' UTC':'Daily closes · UTC'
   preview('mvrv',m.t.map((date,i)=>({date,value:m.z[i]})),'Z-score · Full history')
   preview('average',w.history.map(p=>({date:p.date,value:p.gap})),w.latest.average.toLocaleString('en-US',{style:'currency',currency:'USD'})+' MA · Full history')
+  loadSentiment()
+}
+
+let sentimentTries=0
+async function loadSentiment(){
+  try{
+    const response=await fetch('/api/fng')
+    if(!response.ok) throw new Error(String(response.status))
+    const data=await response.json()
+    if(!data.bands) throw new Error('warming')
+    sentiment(data)
+  }catch{
+    if(sentimentTries++<8) setTimeout(loadSentiment,3000)
+  }
 }
 function refresh(){
   load().catch(()=>{document.getElementById('date').textContent='Preview refresh unavailable'})

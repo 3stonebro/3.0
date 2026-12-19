@@ -1,5 +1,6 @@
 import { compute, detectCycles, detectDrawdown, round } from './lib/mvrv/model.js'
 import { publish } from './lib/200wma/model.js'
+import { buildPayload } from './lib/fng/model.js'
 let weekly
 let lastWeeklyDay
 function updateWeekly(rows) {
@@ -21,6 +22,9 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, "public");
 const CACHE = path.join(__dirname, "data", "history.json");
+const FNG_CACHE = path.join(__dirname, "data", "fng.json");
+const FNG_OUT = path.join(__dirname, "output", "fng", "series.json");
+const FNG_URL = "https://api.alternative.me/fng/?limit=0";
 const PORT = Number(process.env.PORT) || 8787;
 const DISPLAY_FROM = "2011-01-01";
 const HISTORY_URL =
@@ -131,16 +135,77 @@ function loadCache() {
   return null;
 }
 
+let priceRows = [];
+let fngRaw = null;
+let fngJSON = null;
+
+function loadFngCache() {
+  try {
+    const body = JSON.parse(fs.readFileSync(FNG_CACHE, "utf8"));
+    const rows = Array.isArray(body) ? body : body.data;
+    if (Array.isArray(rows) && rows.length > 100) return rows;
+  } catch {
+    // first run
+  }
+  return null;
+}
+
+function saveFngCache(rows) {
+  fs.mkdirSync(path.dirname(FNG_CACHE), { recursive: true });
+  const tmp = FNG_CACHE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(rows));
+  fs.renameSync(tmp, FNG_CACHE);
+}
+
+function rebuildFng() {
+  if (!fngRaw || !priceRows.length) return;
+  const payload = buildPayload(fngRaw, priceRows);
+  fngJSON = JSON.stringify(payload);
+  try {
+    fs.mkdirSync(path.dirname(FNG_OUT), { recursive: true });
+    const tmp = FNG_OUT + "." + process.pid;
+    fs.writeFileSync(tmp, fngJSON);
+    fs.renameSync(tmp, FNG_OUT);
+  } catch (error) {
+    console.error("Fear & Greed export failed:", error.message);
+  }
+  const fullest = payload.bands.reduce((best, band) => (band.days > best.days ? band : best));
+  const latest = payload.latest;
+  console.log(
+    `fng ${latest.date}  ${latest.value} ${latest.classification}  fullest ${fullest.label} (${fullest.days} days)`
+  );
+}
+
+async function refreshFng() {
+  const response = await fetch(FNG_URL, {
+    headers: { accept: "application/json", "user-agent": "bitcoin-dashboards" },
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!response.ok) throw new Error(`Fear & Greed ${response.status}`);
+  const body = await response.json();
+  const rows = body.data || [];
+  if (rows.length < 100) throw new Error(`short fear and greed history (${rows.length} rows)`);
+  saveFngCache(rows);
+  fngRaw = rows;
+  rebuildFng();
+}
+
 let refreshing = false;
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
+  const fngJob = refreshFng().catch((error) => {
+    console.error("Fear & Greed refresh failed:", error.message);
+  });
   try {
     const rows = (await fetchHistory()).filter(r => r.time.slice(0,10) < new Date().toISOString().slice(0,10));
     if (!updateWeekly(rows)) throw Error("Daily history rejected, retaining cache");
     saveCache(rows);
+    priceRows = rows;
     applySeries(compute(rows));
   } finally {
+    await fngJob;
+    rebuildFng();
     refreshing = false;
   }
 }
@@ -243,6 +308,14 @@ function handler(req, res) {
     const csv = url.pathname.endsWith(".csv")
     return send(res, 200, csv ? weekly.csv : weekly.json, csv ? "text/csv" : "application/json")
   }
+  if (url.pathname === "/api/fng") {
+    if (!fngJSON) {
+      send(res, 503, JSON.stringify({ error: "warming" }), "application/json");
+      return;
+    }
+    send(res, 200, fngJSON, "application/json; charset=utf-8");
+    return;
+  }
   if (url.pathname === "/api/series") {
     if (!state.seriesJSON) {
       send(res, 503, JSON.stringify({ error: "warming" }), "application/json");
@@ -268,23 +341,7 @@ function handler(req, res) {
 
   let pathname = decodeURIComponent(url.pathname);
   if (pathname === "/") pathname = "/index.html"
-  if (pathname === "/legacy/mvrv") {
-    res.writeHead(302, {location: "/legacy/mvrv/"})
-    return res.end()
-  }
-  if (pathname.startsWith("/legacy/mvrv/")) {
-    const name = pathname.slice("/legacy/mvrv/".length) || "index.html"
-    if (name === "btc.json") {
-      const rows = (loadCache() || []).map(r => [r.time.slice(0,10), +r.CapMrktCurUSD,
-        r.CapMrktCurUSD / r.CapMVRVCur, +r.SplyCur])
-      if (!rows.length) return send(res,503,"History unavailable","text/plain")
-      return send(res,200,JSON.stringify({updated:fs.statSync(CACHE).mtime,rows}),"application/json")
-    }
-    if (!["index.html","app.js","style.css","model.js"].includes(name))
-      return send(res,404,"Not found","text/plain")
-    return send(res,200,fs.readFileSync(path.join(__dirname,"legacy","mvrv",name)),TYPES[path.extname(name)])
-  }
-  if (/^\/(mvrv|200wma)\/?$/.test(pathname)) pathname = pathname.replace(/\/?$/, "/index.html")
+  if (/^\/(mvrv|200wma|fng)\/?$/.test(pathname)) pathname = pathname.replace(/\/?$/, "/index.html")
   if (pathname === "/app.js") pathname = "/mvrv/app.js"
   if (pathname === "/styles.css" || pathname === "/favicon.svg") pathname = "/shared"+pathname
   const file = path.normalize(path.join(PUBLIC, pathname));
@@ -306,14 +363,17 @@ function listen(port) {
     process.exit(1);
   });
   server.listen(port, () => {
-    console.log(`Bitcoin dashboards  http://localhost:${port}/mvrv/  http://localhost:${port}/200wma/`);
+    console.log(`Bitcoin dashboards  http://localhost:${port}/mvrv/  http://localhost:${port}/200wma/  http://localhost:${port}/fng/`);
   });
 }
 
+fngRaw = loadFngCache();
 const cached = loadCache();
 if (cached) {
+  priceRows = cached;
   updateWeekly(cached);
   applySeries(compute(cached));
+  rebuildFng();
   listen(PORT);
   refresh().catch((error) => console.error("refresh failed:", error.message));
 } else {

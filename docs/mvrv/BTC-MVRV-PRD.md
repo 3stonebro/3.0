@@ -12,7 +12,7 @@ Help a researcher compare Bitcoin’s market price with its realized price, insp
 
 The [homepage](http://localhost:8787/) shows the latest completed daily Z-score and its **full displayed history from January 1, 2011**. Plot the daily score in gold against a labeled zero line. Circle the lowest score in the entire displayed series and label it to two decimals. Include the low date in the accessible description.
 
-Display the UTC close date. The card opens the dashboard. Provide Home and [200-week MA](../200wma/BTC-200WMA-PRD.md) links in the dashboard navigation. Keep the classic MVRV view accessible separately from the homepage.
+Display the UTC close date. The card opens the dashboard. Provide Home and [200-week MA](../200wma/BTC-200WMA-PRD.md) links in the dashboard navigation.
 
 ## Dashboard experience
 

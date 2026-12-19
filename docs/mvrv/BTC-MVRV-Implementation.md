@@ -51,7 +51,7 @@ Use Coin Metrics Community daily USD prices, market cap, MVRV ratio and circulat
 
 For the live score, use spot price × S as market cap. Hold R, σ and S at the latest complete close. A Z-score of −0.36 is **not** a 36% discount. The scenario is hypothetical. See [Glassnode’s methodology](https://docs.glassnode.com/basic-api/endpoints/market).
 
-The server reads the shared cache at `data/history.json` and writes `output/mvrv/series.json`. The dashboard uses `/api/series` and `/api/live`. Keep the classic Python snapshot separate.
+The server reads the shared cache at `data/history.json` and writes `output/mvrv/series.json`. The dashboard uses `/api/series` and `/api/live`.
 
 ## Acceptance checks
 

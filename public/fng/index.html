@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#080807" />
+  <title>Bitcoin Fear &amp; Greed</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/shared/styles.css" />
+  <link rel="stylesheet" href="/fng/styles.css" />
+  <link rel="icon" href="/shared/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <main class="wrap">
+    <nav>
+      <a href="/">← Home</a>
+      <a href="/mvrv/">MVRV Z-Score</a>
+      <a href="/200wma/">200-week MA</a>
+      <a href="/fng/" aria-current="page">Fear &amp; Greed</a>
+    </nav>
+    <div id="boot" class="boot">Loading the Fear &amp; Greed history…</div>
+    <div id="app" hidden>
+      <header class="top">
+        <div class="brand">
+          <p class="kicker">Bitcoin</p>
+          <h1>Fear &amp; Greed</h1>
+        </div>
+        <div class="spotblock">
+          <div class="spotline">
+            <span class="pulse" id="spot-pulse" aria-hidden="true"></span>
+            <span class="spot num" id="spot">—</span>
+          </div>
+          <div class="spotmeta"><span id="spot-meta"></span></div>
+        </div>
+      </header>
+
+      <section class="comparison" aria-label="Current index, velocity, and price">
+        <div>Index<b id="index">—</b><small id="index-meta"></small></div>
+        <div>Velocity<b id="velocity">—</b><small id="velocity-meta"></small></div>
+        <div><span id="then-label">On that day</span><b id="then-price">—</b><small id="then-meta"></small></div>
+      </section>
+
+      <p class="lead" id="lead"></p>
+
+      <article class="card">
+        <header class="card-head">
+          <div class="card-title">
+            <span class="badge" aria-hidden="true">₿</span>
+            <div>
+              <h2>Time in each band</h2>
+              <p>Days the index stayed in each range, from the first print through the latest.</p>
+            </div>
+          </div>
+        </header>
+        <p class="today-range" id="today-range"></p>
+        <div class="hist" id="hist" role="list" aria-label="Days spent in each Fear and Greed band"></div>
+        <p class="hist-detail" id="hist-detail"></p>
+        <footer class="legend" id="band-legend" aria-label="Show or hide bands"></footer>
+      </article>
+
+      <article class="card">
+        <header class="card-head">
+          <div class="card-title">
+            <span class="badge" aria-hidden="true">₿</span>
+            <div>
+              <h2>Index change z-score</h2>
+              <p id="zband-note">Days the index’s percent-change z-score stayed in each range.</p>
+            </div>
+          </div>
+          <div id="z-ranges" role="group" aria-label="Days in the index change">
+            <span class="window-caption">Days</span>
+            <button type="button" data-window="7" aria-pressed="true" aria-label="7-day index change">7</button>
+            <button type="button" data-window="30" aria-pressed="false" aria-label="30-day index change">30</button>
+            <button type="button" data-window="60" aria-pressed="false" aria-label="60-day index change">60</button>
+            <button type="button" data-window="90" aria-pressed="false" aria-label="90-day index change">90</button>
+            <button type="button" data-window="120" aria-pressed="false" aria-label="120-day index change">120</button>
+          </div>
+        </header>
+        <p class="today-range" id="z-today"></p>
+        <div class="hist" id="z-hist" role="list" aria-label="Days spent in each index change z-score range"></div>
+        <p class="hist-detail" id="z-detail"></p>
+        <footer class="legend" id="z-legend" aria-label="Show or hide z-score ranges"></footer>
+      </article>
+
+      <article class="card">
+        <header class="card-head">
+          <div class="card-title">
+            <span class="badge" aria-hidden="true">₿</span>
+            <div>
+              <h2>Bitcoin price change z-score</h2>
+              <p id="pxband-note">Days Bitcoin’s percent-change z-score stayed in each range.</p>
+            </div>
+          </div>
+          <div id="px-ranges" role="group" aria-label="Days in the Bitcoin price change">
+            <span class="window-caption">Days</span>
+            <button type="button" data-window="7" aria-pressed="true" aria-label="7-day Bitcoin price change">7</button>
+            <button type="button" data-window="30" aria-pressed="false" aria-label="30-day Bitcoin price change">30</button>
+            <button type="button" data-window="60" aria-pressed="false" aria-label="60-day Bitcoin price change">60</button>
+            <button type="button" data-window="90" aria-pressed="false" aria-label="90-day Bitcoin price change">90</button>
+            <button type="button" data-window="120" aria-pressed="false" aria-label="120-day Bitcoin price change">120</button>
+          </div>
+        </header>
+        <p class="today-range" id="px-today"></p>
+        <div class="hist" id="px-hist" role="list" aria-label="Days spent in each Bitcoin price change z-score range"></div>
+        <p class="hist-detail" id="px-detail"></p>
+        <footer class="legend" id="px-legend" aria-label="Show or hide Bitcoin z-score ranges"></footer>
+      </article>
+
+      <article class="card">
+        <header class="card-head">
+          <div class="card-title">
+            <span class="badge" aria-hidden="true">₿</span>
+            <div>
+              <h2>Index and Bitcoin price</h2>
+              <p id="index-note">The daily index and its average, drawn over the Bitcoin close.</p>
+            </div>
+          </div>
+          <div id="index-ranges" role="group" aria-label="Days in the index average">
+            <span class="window-caption">Days</span>
+            <button type="button" data-window="7" aria-pressed="true" aria-label="7-day index average">7</button>
+            <button type="button" data-window="30" aria-pressed="false" aria-label="30-day index average">30</button>
+            <button type="button" data-window="60" aria-pressed="false" aria-label="60-day index average">60</button>
+            <button type="button" data-window="90" aria-pressed="false" aria-label="90-day index average">90</button>
+            <button type="button" data-window="120" aria-pressed="false" aria-label="120-day index average">120</button>
+          </div>
+        </header>
+        <div class="plot tall" id="index-plot">
+          <canvas id="index-chart" tabindex="0" role="slider" aria-label="Fear and Greed index and Bitcoin price" aria-valuemin="0"></canvas>
+          <div class="tip" id="index-tip" hidden></div>
+        </div>
+        <footer class="legend" id="index-legend-row">
+          <button type="button" data-series="raw" aria-pressed="true"><i class="swatch raw"></i>Index</button>
+          <button type="button" data-series="avg" aria-pressed="true"><i class="swatch index"></i><span id="index-legend">7-day average</span></button>
+          <button type="button" data-series="price" aria-pressed="true"><i class="swatch market"></i>BTC price</button>
+        </footer>
+      </article>
+
+      <article class="card">
+        <header class="card-head">
+          <div class="card-title">
+            <span class="badge" aria-hidden="true">₿</span>
+            <div>
+              <h2>Velocity and Bitcoin price</h2>
+              <p id="velocity-note">Z-score of the percent change in the index and in Bitcoin, drawn over the daily close.</p>
+            </div>
+          </div>
+          <div id="ranges" role="group" aria-label="Days in the moving average">
+            <span class="window-caption">Days</span>
+            <button type="button" data-window="7" aria-pressed="true" aria-label="7-day moving average">7</button>
+            <button type="button" data-window="30" aria-pressed="false" aria-label="30-day moving average">30</button>
+            <button type="button" data-window="60" aria-pressed="false" aria-label="60-day moving average">60</button>
+            <button type="button" data-window="90" aria-pressed="false" aria-label="90-day moving average">90</button>
+            <button type="button" data-window="120" aria-pressed="false" aria-label="120-day moving average">120</button>
+          </div>
+        </header>
+        <div class="plot tall" id="plot">
+          <canvas id="chart" tabindex="0" role="slider" aria-label="Z-score of Fear and Greed percent change and Bitcoin price" aria-valuemin="0"></canvas>
+          <div class="tip" id="tip" hidden></div>
+        </div>
+        <footer class="legend" id="pace-legend">
+          <button type="button" data-series="raw" aria-pressed="true"><i class="swatch raw"></i>Daily z-score</button>
+          <button type="button" data-series="avg" aria-pressed="true"><i class="swatch index"></i><span id="velocity-legend">7-day z-score</span></button>
+          <button type="button" data-series="pricePct" aria-pressed="true"><i class="swatch btc"></i><span id="price-legend">7-day BTC</span></button>
+          <button type="button" data-series="price" aria-pressed="true"><i class="swatch market"></i>BTC price</button>
+          <span class="asof" id="asof"></span>
+        </footer>
+      </article>
+
+      <details class="method">
+        <summary>How these charts are built</summary>
+        <div id="method"></div>
+      </details>
+      <p class="status" id="status" role="status"></p>
+    </div>
+  </main>
+  <script type="module" src="/fng/app.js"></script>
+</body>
+</html>
