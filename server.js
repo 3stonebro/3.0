@@ -286,12 +286,27 @@ function buildLive(spot) {
   };
 }
 
+const DIST = path.join(__dirname, "dist");
+const FAVICON = path.join(PUBLIC, "shared", "favicon.svg");
+
 const TYPES = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
+  ".woff2": "font/woff2",
 };
+
+function distFile(pathname) {
+  const rel = pathname.replace(/^\/+/, "");
+  if (!rel) return null;
+  const file = path.normalize(path.join(DIST, rel));
+  if (file !== DIST && !file.startsWith(DIST + path.sep)) return null;
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return null;
+  return file;
+}
 
 function send(res, status, body, type) {
   res.writeHead(status, {
@@ -339,17 +354,36 @@ function handler(req, res) {
     return;
   }
 
-  let pathname = decodeURIComponent(url.pathname);
-  if (pathname === "/") pathname = "/index.html"
-  if (/^\/(mvrv|200wma|fng)\/?$/.test(pathname)) pathname = pathname.replace(/\/?$/, "/index.html")
-  if (pathname === "/app.js") pathname = "/mvrv/app.js"
-  if (pathname === "/styles.css" || pathname === "/favicon.svg") pathname = "/shared"+pathname
-  const file = path.normalize(path.join(PUBLIC, pathname));
-  if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-    send(res, 404, "Not found", "text/plain; charset=utf-8");
+  let pathname;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    send(res, 400, "Bad request", "text/plain; charset=utf-8");
     return;
   }
-  send(res, 200, fs.readFileSync(file), TYPES[path.extname(file)] || "application/octet-stream");
+  if (pathname === "/favicon.svg" || pathname === "/shared/favicon.svg") {
+    send(res, 200, fs.readFileSync(FAVICON), TYPES[".svg"]);
+    return;
+  }
+  if (!fs.existsSync(path.join(DIST, "index.html"))) {
+    send(res, 503, "The React client is not built. Run npm start.\n", "text/plain; charset=utf-8");
+    return;
+  }
+  if (pathname.startsWith("/assets/")) {
+    const file = distFile(pathname);
+    if (!file) {
+      send(res, 404, "Not found", "text/plain; charset=utf-8");
+      return;
+    }
+    send(res, 200, fs.readFileSync(file), TYPES[path.extname(file)] || "application/octet-stream");
+    return;
+  }
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  if (clean === "/" || clean === "/mvrv" || clean === "/200wma" || clean === "/fng") {
+    send(res, 200, fs.readFileSync(path.join(DIST, "index.html")), TYPES[".html"]);
+    return;
+  }
+  send(res, 404, "Not found", "text/plain; charset=utf-8");
 }
 
 function listen(port) {
@@ -363,7 +397,7 @@ function listen(port) {
     process.exit(1);
   });
   server.listen(port, () => {
-    console.log(`Bitcoin dashboards  http://localhost:${port}/mvrv/  http://localhost:${port}/200wma/  http://localhost:${port}/fng/`);
+    console.log(`Bitcoin dashboards  http://localhost:${port}/  http://localhost:${port}/mvrv/  http://localhost:${port}/200wma/  http://localhost:${port}/fng/`);
   });
 }
 

@@ -1,16 +1,12 @@
-import {renderComparison,renderQuote,scenarioChange} from '/shared/comparison.js'
-import {referenceLows,renderLows} from '/shared/year-lows.js'
+import {renderComparison,renderQuote,scenarioChange} from '../shared/comparison.js'
+import {referenceLows,renderLows} from '../shared/year-lows.js'
+import {ink, signColor, signGradient} from '../shared/palette.js'
+import {applyWheelZoom, bindChartGestures, sliceSpan} from '../shared/zoom.js'
 let markLow, yearly
 const $ = (id) => document.getElementById(id);
 
-const bootEl = $("boot");
-const appEl = $("app");
-const slider = $("z");
-const ticksEl = $("ticks");
-const plotEl = $("plot");
-const baseCanvas = $("base");
-const overlayCanvas = $("overlay");
-const tipEl = $("tip");
+let bootEl, appEl, slider, ticksEl, plotEl, baseCanvas, overlayCanvas, tipEl
+let mountId = 0
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -88,10 +84,7 @@ function zoneName(z) {
 }
 
 function zoneColor(z) {
-  if (z >= 7) return "#a33b32";
-  if (z >= 5) return "#a56a10";
-  if (z < 0) return "#1e7a4d";
-  return "#1a1916";
+  return signColor(z)
 }
 
 function implied(z) {
@@ -100,6 +93,8 @@ function implied(z) {
 }
 
 let range='All'
+let span={start:0,end:Infinity}
+let syncScroll = () => {}
 let followLive=false
 const money=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD'})
 const shortDate=d=>new Date(d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'})
@@ -108,19 +103,45 @@ function setRange(next){
   range=next
   state.hover=null
   tipEl.hidden=true
+  if(!state.points.length || next==='All') span={start:0,end:Infinity}
+  else {
+    const start=new Date(state.series.dailyAsOf)
+    start.setUTCFullYear(start.getUTCFullYear()-parseInt(next))
+    const cutoff=start.toISOString().slice(0,10)
+    const index=state.points.findIndex(p=>p.t>=cutoff)
+    span={start:index<0?0:index,end:Infinity}
+  }
   for(const b of $('ranges').children)b.setAttribute('aria-pressed',b.textContent===range)
   paintBase()
   hideTip()
 }
-$('ranges').onclick=e=>{if(e.target.matches('button'))setRange(e.target.textContent)}
+
+function onWheel(event){
+  if(!state.points.length || !view.plot) return
+  const count=state.points.length
+  const end=Math.min(count, Number.isFinite(span.end)?span.end:count)
+  const next=applyWheelZoom(event,{
+    plotLeft:view.plot.l,
+    plotRight:view.width-view.plot.l-view.plot.w,
+    count,
+    start:Math.min(span.start, Math.max(0,end-2)),
+    end,
+  })
+  if(!next) return
+  span={start:next.start, end:next.end>=count?Infinity:next.end}
+  range=''
+  state.hover=null
+  tipEl.hidden=true
+  for(const b of $('ranges').children) b.setAttribute('aria-pressed','false')
+  paintBase()
+  paintOverlay()
+}
 
 function displayPoints() {
-  const start = new Date(state.series.dailyAsOf)
-  if(range!=='All')start.setUTCFullYear(start.getUTCFullYear()-parseInt(range))
-  const cutoff=start.toISOString().slice(0,10)
-  const pts=range==='All'?state.points:state.points.filter(p=>p.t>=cutoff)
+  const pts=sliceSpan(state.points, span)
+  const pinned=!Number.isFinite(span.end) || span.end>=state.points.length
   const live = state.live;
-  if (!live) return pts;
+  if (!live || !pinned) return pts;
   const point = {
     t: live.date,
     price: live.price,
@@ -236,9 +257,6 @@ function setTarget(z,reset=false){
   renderAnswer()
   paintOverlay()
 }
-$('target').oninput=e=>setTarget(e.target.valueAsNumber)
-$('zero').onclick=()=>setTarget(0)
-$('reset-gap').onclick=()=>setTarget(state.live.z,true)
 
 function renderAnswer() {
   const live=state.live
@@ -366,7 +384,8 @@ function axisMoney(value) {
 }
 
 function paintBase() {
-  if(!state.series)return;
+  if(!state.series || !baseCanvas?.isConnected)return;
+  syncScroll()
   const pts = displayPoints();
   if (!pts.length) return;
   const { width, height, dpr } = fit(baseCanvas);
@@ -428,11 +447,11 @@ function paintBase() {
     ctx.fillStyle = fill;
     ctx.fillRect(plot.l, Math.min(y0, y1), plot.w, Math.abs(y1 - y0));
   };
-  band(7, 9.15, "rgba(196, 92, 92, 0.16)");
-  band(-0.72, 0.22, "rgba(64, 150, 112, 0.16)");
+  band(0, zMax, "rgba(117, 214, 166, 0.08)");
+  band(zMin, 0, "rgba(250, 156, 145, 0.1)");
 
   ctx.lineWidth = 1;
-  ctx.strokeStyle = "rgba(26, 25, 22, 0.06)";
+  ctx.strokeStyle = ink.grid;
   ctx.setLineDash([]);
   for (const z of [0, 2, 4, 6, 8, 10]) {
     const y = yZ(z);
@@ -443,7 +462,7 @@ function paintBase() {
   }
 
   const endYear = Number(pts[pts.length - 1].t.slice(0, 4));
-  ctx.strokeStyle = "rgba(26, 25, 22, 0.045)";
+  ctx.strokeStyle = ink.grid;
   for (let year = 2012; year <= endYear; year += 2) {
     const x = xOf(`${year}-01-01`);
     if (x < plot.l || x > plot.l + plot.w) continue;
@@ -455,16 +474,16 @@ function paintBase() {
 
   ctx.setLineDash([2, 3]);
   ctx.lineWidth = 1;
-  for (const [z, color] of [[7, "rgba(168, 78, 78, 0.7)"], [9.15, "rgba(168, 78, 78, 0.45)"], [-0.72, "rgba(46, 120, 86, 0.55)"], [0.22, "rgba(46, 120, 86, 0.45)"]]) {
+  ctx.strokeStyle = "rgba(171, 163, 145, 0.45)";
+  for (const z of [7, 9.15, -0.72, 0.22]) {
     const y = yZ(z);
-    ctx.strokeStyle = color;
     ctx.beginPath();
     ctx.moveTo(plot.l, y);
     ctx.lineTo(plot.l + plot.w, y);
     ctx.stroke();
   }
   ctx.setLineDash([]);
-  ctx.strokeStyle = "rgba(30, 110, 74, 0.55)";
+  ctx.strokeStyle = ink.zero;
   ctx.beginPath();
   ctx.moveTo(plot.l, yZ(0));
   ctx.lineTo(plot.l + plot.w, yZ(0));
@@ -472,7 +491,7 @@ function paintBase() {
 
   const strokeSeries = (key, color, widthPx) => {
     ctx.beginPath();
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = key === "z" ? signGradient(ctx, yZ(0), plot.t, plot.b) : color;
     ctx.lineWidth = widthPx;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
@@ -484,30 +503,30 @@ function paintBase() {
     });
     ctx.stroke();
   };
-  strokeSeries("rc", "#2f86b8", 1.7);
-  strokeSeries("mc", "#22211e", 1.7);
-  strokeSeries("z", "#c9840a", 1.45);
+  strokeSeries("rc", ink.series, 1.7);
+  strokeSeries("mc", ink.price, 1.7);
+  strokeSeries("z", ink.up, 1.45);
 
   for (const item of state.items) {
     ctx.beginPath();
-    ctx.fillStyle = "#c9840a";
+    ctx.fillStyle = signColor(item.z);
     ctx.arc(xOf(item.date), yZ(item.z), 3, 0, Math.PI * 2);
     ctx.fill();
   }
 
   const last = pts[pts.length - 1];
   ctx.beginPath();
-  ctx.fillStyle = "#c9840a";
+  ctx.fillStyle = signColor(last.z);
   ctx.arc(xOf(last.t), yZ(last.z), 4.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.lineWidth = 2;
-  ctx.strokeStyle = "#f6f4ef";
+  ctx.strokeStyle = ink.card;
   ctx.stroke();
 
   ctx.restore();
 
   ctx.font = "11px IBM Plex Sans, sans-serif";
-  ctx.fillStyle = "#7a756c";
+  ctx.fillStyle = ink.label;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (const tick of niceLogTicks(capMin, capMax)) {
@@ -525,13 +544,13 @@ function paintBase() {
   const count=Math.max(2,Math.floor(plot.w/78))
   for(let i=0;i<=count;i++){
     const time=new Date(t0+(t1-t0)*i/count)
-    const options=range==='All'?{year:'numeric'}:{month:'short',year:'2-digit'}
+    const options=(t1-t0)/86400000>365.25*6?{year:'numeric'}:{month:'short',year:'2-digit'}
     ctx.fillText(time.toLocaleDateString('en-US',{...options,timeZone:'UTC'}),plot.l+plot.w*i/count,plot.b+8)
   }
 }
 
 function paintOverlay() {
-  if (!view.plot) return;
+  if (!view.plot || !overlayCanvas?.isConnected) return;
   const { plot, xOf, yZ, yCap, pts, width, height, dpr } = view;
   const ctx = overlayCanvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -544,7 +563,7 @@ function paintOverlay() {
   ctx.rect(plot.l, plot.t, plot.w, plot.h);
   ctx.clip();
   ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = "rgba(168, 104, 12, 0.9)";
+  ctx.strokeStyle = signColor(state.z);
   ctx.lineWidth = 1.25;
   ctx.beginPath();
   ctx.moveTo(plot.l, y);
@@ -566,14 +585,14 @@ function paintOverlay() {
     if (lx + tw + 16 > plot.l + plot.w) lx = view.xOf(state.selectedLow.date) - tw - 20;
   }
   const ly = y - 18 < plot.t ? y + 6 : y - 18;
-  ctx.fillStyle = "rgba(246, 244, 239, 0.92)";
+  ctx.fillStyle = ink.card;
   ctx.fillRect(lx, ly, tw + 12, 16);
-  ctx.fillStyle = "#8a5a08";
+  ctx.fillStyle = signColor(state.z);
   ctx.fillText(label, lx + 6, ly + 8);
 
   if (visibleLow) {
     ctx.beginPath();
-    ctx.strokeStyle = "#8a5a08";
+    ctx.strokeStyle = signColor(state.selectedLow.z);
     ctx.lineWidth = 1.5;
     ctx.arc(xOf(state.selectedLow.date), yZ(state.selectedLow.z), 7, 0, Math.PI * 2);
     ctx.stroke();
@@ -582,7 +601,7 @@ function paintOverlay() {
   if (state.hover != null) {
     const point = pts[state.hover];
     const hx = xOf(point.t);
-    ctx.strokeStyle = "rgba(26, 25, 22, 0.35)";
+    ctx.strokeStyle = ink.hover;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(hx, plot.t);
@@ -593,13 +612,13 @@ function paintOverlay() {
       ctx.fillStyle = color;
       ctx.arc(hx, dy, 3.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#f6f4ef";
+      ctx.strokeStyle = ink.card;
       ctx.lineWidth = 1.5;
       ctx.stroke();
     };
-    dot(yCap(point.rc), "#2f86b8");
-    dot(yCap(point.mc), "#22211e");
-    dot(yZ(point.z), "#c9840a");
+    dot(yCap(point.rc), ink.series);
+    dot(yCap(point.mc), ink.price);
+    dot(yZ(point.z), signColor(point.z));
   }
   ctx.restore();
 }
@@ -715,8 +734,10 @@ function failBoot(message) {
 }
 
 async function boot() {
+  const id = mountId
   try {
     const [series, live] = await Promise.all([getJSON("/api/series"), getJSON("/api/live")]);
+    if (id !== mountId) return
     state.series = series;
     state.live = live;
     state.points = series.t.map((t, i) => ({
@@ -733,11 +754,13 @@ async function boot() {
     renderMethod();
     renderLive();
     requestAnimationFrame(() => {
+      if (id !== mountId) return
       paintBase();
       if (preferred) selectItem(preferred);
       else paintOverlay();
     });
   } catch (error) {
+    if (id !== mountId) return
     failBoot("The series didn’t load.");
     console.error(error);
   }
@@ -745,8 +768,10 @@ async function boot() {
 
 async function poll() {
   if (!state.series) return;
+  const id = mountId
   try {
     const live = await getJSON("/api/live");
+    if (id !== mountId) return
     state.fails = 0;
     $("status").textContent = "";
     const previous = state.series && state.series.dailyAsOf;
@@ -773,27 +798,102 @@ async function poll() {
     paintBase();
     paintOverlay();
   } catch (error) {
+    if (id !== mountId) return
     state.fails += 1;
     if (state.fails > 2) $("status").textContent = "Live price paused. Showing the last value.";
     console.error(error);
   }
 }
 
-slider.addEventListener("input", onSlider);
-plotEl.addEventListener("pointermove", onMove);
-plotEl.addEventListener("pointerdown", onMove);
-plotEl.addEventListener("pointerleave", hideTip);
-plotEl.addEventListener("click", onClick);
-new ResizeObserver(() => {
-  paintBase();
-  paintOverlay();
-}).observe(plotEl);
+export function mountMvrv() {
+  mountId += 1
+  const id = mountId
+  bootEl = $("boot")
+  appEl = $("app")
+  slider = $("z")
+  ticksEl = $("ticks")
+  plotEl = $("plot")
+  baseCanvas = $("base")
+  overlayCanvas = $("overlay")
+  tipEl = $("tip")
+  state.series = null
+  state.live = null
+  state.points = []
+  state.items = []
+  state.selectedLow = null
+  state.z = -0.36
+  state.hover = null
+  state.fails = 0
+  range = "All"
+  span = { start: 0, end: Infinity }
+  followLive = false
+  view.plot = null
 
-boot();
-setInterval(poll, 5000);
-document.fonts.ready.then(() => {
-  if (state.points.length) {
-    paintBase();
-    paintOverlay();
+  const ranges = $("ranges")
+  const target = $("target")
+  const zero = $("zero")
+  const reset = $("reset-gap")
+  ranges.onclick = (event) => {
+    if (event.target.matches("button")) setRange(event.target.textContent)
   }
-});
+  target.oninput = (event) => setTarget(event.target.valueAsNumber)
+  zero.onclick = () => setTarget(0)
+  reset.onclick = () => setTarget(state.live.z, true)
+  slider.addEventListener("input", onSlider)
+  plotEl.addEventListener("wheel", onWheel, { passive: false })
+  const ungesture = bindChartGestures(plotEl, {
+    geometry() {
+      if (!view.plot || !view.width) return null
+      return {
+        plotLeft: view.plot.l,
+        plotRight: view.width - view.plot.l - view.plot.w,
+      }
+    },
+    readSpan() {
+      const count = state.points.length
+      if (count < 2) return null
+      const end = Math.min(count, Number.isFinite(span.end) ? span.end : count)
+      return { count, start: Math.min(span.start, Math.max(0, end - 2)), end }
+    },
+    writeSpan(next) {
+      const count = state.points.length
+      span = { start: next.start, end: next.end >= count ? Infinity : next.end }
+      range = ''
+      state.hover = null
+      tipEl.hidden = true
+      for (const button of $('ranges').children) button.setAttribute('aria-pressed', 'false')
+      paintBase()
+      paintOverlay()
+    },
+    reset() { setRange('All') },
+    hover: onMove,
+    leave: hideTip,
+    select: onClick,
+  })
+  syncScroll = ungesture.sync
+  const observer = new ResizeObserver(() => {
+    paintBase()
+    paintOverlay()
+  })
+  observer.observe(plotEl)
+  const timer = setInterval(poll, 5000)
+  document.fonts.ready.then(() => {
+    if (id !== mountId || !state.points.length) return
+    paintBase()
+    paintOverlay()
+  })
+  boot()
+  return () => {
+    mountId += 1
+    clearInterval(timer)
+    observer.disconnect()
+    slider.removeEventListener("input", onSlider)
+    plotEl.removeEventListener("wheel", onWheel)
+    ungesture()
+    syncScroll = () => {}
+    ranges.onclick = null
+    target.oninput = null
+    zero.onclick = null
+    reset.onclick = null
+  }
+}

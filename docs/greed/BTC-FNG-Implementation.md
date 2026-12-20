@@ -6,7 +6,7 @@
 
 ## Runtime
 
-Run `npm start` from the repository root. The Node server serves `public/fng/index.html` at `/fng/`. It loads `data/fng.json` and the shared Coin Metrics cache, then refreshes both on startup and every ten minutes. A failed Fear & Greed fetch keeps the last index cache and does not roll back Coin Metrics. Use `public/shared/styles.css` for common layout and `public/fng/styles.css` for this page.
+Run `npm start` from the repository root. That builds the React client and serves it at `/fng/`. The page is `client/src/pages/FngPage.jsx`; `mountFng` in `public/fng/app.js` draws the charts. The server loads `data/fng.json` and the shared Coin Metrics cache, then refreshes both on startup and every ten minutes. A failed Fear & Greed fetch keeps the last index cache and does not roll back Coin Metrics. Use `public/shared/styles.css` for common layout and `public/fng/styles.css` for this page.
 
 ## Calculation pipeline
 
@@ -33,4 +33,4 @@ The index chart scales to the visible index curves, with padding. It fills and o
 
 The velocity chart’s right axis is symmetric around zero and fits the visible z-score curves: the daily index change, the selected index change, and the Bitcoin change over that same window. The left axis is the log price, and it is drawn only while the price curve is shown. Tooltip rows list only the curves that are shown, with the z-score and the percent change it came from. A legend button with `aria-pressed` false keeps the button and hides that curve.
 
-The index, both z-score charts, and the velocity window controls default to 7 days and update only their own chart. History refreshes every ten minutes. The live quote refreshes every 15 seconds and updates the Bitcoin z-score bars while today’s close is missing.
+The index, both z-score charts, and the velocity window controls default to 7 days and update only their own chart. The mouse wheel zooms the index chart and the velocity chart independently and leaves the day windows unchanged. Drag moves a chart, as does the bar under it. Shift-drag or right-drag zooms it to the time span inside the box, and double-click restores its full history. The band and bin charts do not zoom. History refreshes every ten minutes. The live quote refreshes every 15 seconds and updates the Bitcoin z-score bars while today’s close is missing.

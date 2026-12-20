@@ -1,3 +1,4 @@
+.home {
 header,footer a,h2{display:flex;align-items:center;gap:12px}
 header{padding-bottom:22px;border-bottom:1px solid var(--line);font-size:20px}
 #date,small{margin-left:auto;font:12px var(--mono);color:var(--muted)}
@@ -9,8 +10,7 @@ section a{display:flex;flex-direction:column;background:#141411;border:1px solid
 section a:hover,section a:focus-visible{border-color:var(--gold)}
 h2{font:400 clamp(26px,2.6vw,36px) var(--serif);margin:16px 0 0;letter-spacing:-.03em}
 h2 span,footer span{margin-left:auto;color:var(--gold-2);font:24px var(--sans)}
-section div{margin-top:auto;display:flex;align-items:center;flex-wrap:wrap;color:var(--gold-2)}
-#average{color:#8ccce9}
+section div{margin-top:auto;display:flex;flex-direction:column;align-items:flex-start;color:var(--gold-2)}
 b{font:22px var(--mono)}
 svg{width:100%;height:80px;margin-top:16px}
 footer a{padding:18px 0;border-top:1px solid var(--line);color:var(--muted)}
@@ -18,5 +18,6 @@ footer a:hover{color:white}
 @media(max-width:710px){section{grid-template-columns:1fr;margin-top:22px}#date{font-size:10px;max-width:125px;text-align:right}svg{height:54px}}
 section svg{height:auto;display:block;font:11px var(--mono);fill:#bdb8ad}
 section div{gap:6px}
-section small{font-size:11px}
+section small{margin-left:0;font-size:11px;line-height:1.35;min-height:2.8em}
 @media(max-width:950px){section b{font-size:18px}}
+}

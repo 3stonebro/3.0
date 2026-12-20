@@ -6,7 +6,7 @@
 
 ## Runtime
 
-Run `npm start` from the repository root. The Node server serves `public/200wma/index.html` at `/200wma/`. It loads the shared daily cache and checks Coin Metrics on startup and every ten minutes. Use `public/shared/styles.css` for common layout, `comparison.js` for snapshot and scenario formatting, and `year-lows.js` for table selection. Keep the calculator and yearly table independent of chart zoom.
+Run `npm start` from the repository root. That builds the React client and serves it at `/200wma/`. The page is `client/src/pages/WmaPage.jsx`; `mountWma` in `public/200wma/app.js` draws the chart. The server loads the shared daily cache and checks Coin Metrics on startup and every ten minutes. Use `public/shared/styles.css` for common layout, `comparison.js` for snapshot and scenario formatting, and `year-lows.js` for table selection. Keep the calculator and yearly table independent of chart zoom.
 
 ## Calculation pipeline
 
@@ -26,7 +26,7 @@ Run `npm start` from the repository root. The Node server serves `public/200wma/
 
 ## Rendering and refresh
 
-`public/shared/home.js` reloads the daily series every ten minutes. Plot all gaps from May 11, 2014. Map percentages with `log1p(gap / 100)`, label ticks in percentage points and split the color gradient at zero. Use the latest close for the headline and label the earliest full-history minimum.
+`client/src/pages/Home.jsx` reloads the daily series every ten minutes and the live quote every five seconds. Plot the z-score of every completed gap from May 11, 2014 on a linear axis. Score each gap against the population mean and standard deviation of completed gaps only, and append the fresh spot the same way when `spotLive` is true and the quote is under 90 seconds old. Color the line green above zero and red below. Label the earliest full-history maximum and minimum. The caption still shows the percentage gap and the moving average. The MVRV card plots its own z-score and marks both extremes. The Fear & Greed card plots the 60-day index-change z-score and refreshes every 15 seconds.
 
 The dashboard polls the local quote endpoint every 30 seconds and history every ten minutes. `draw` and `drawGap` share the date index. Match selection by ISO date because the low and history arrays contain distinct objects. `annotateLow` draws the ring and numeric label, adjusting placement at chart edges. The slider starts at ±60% and expands for larger comparisons, with a lower bound of −100%.
 
@@ -48,8 +48,8 @@ Use the latest spot quote for the snapshot and completed daily closes for histor
 - From 2015 onward, find the earliest minimum unrounded daily gap in each complete calendar year. Include a past year only if its minimum was strictly negative. Always include the latest year to date, even if its minimum is positive.
 - Select the deepest eligible low on initial load. Apply the selected gap at full precision to the latest average. Never hard-code a year or price.
 - Plot daily BTC price and the weekly MA step line on a logarithmic USD axis. Allow either series to be hidden. Circle the BTC price on the date of the selected gap and label its year and USD value.
-- Plot the percentage gap beneath the price chart, using a zero line and separate colors for premiums and discounts. When the maximum exceeds 200%, use a logarithmic price ratio scale labeled in percentages. Circle and label the same date with its year and signed percentage.
-- If zoom excludes the selected date, mark the lowest gap in the visible range without changing the calculator. Selecting a year outside the range restores All. Keep the homepage minimum independent of selections. Omit cycle bars and cycle presets.
+- Plot the percentage gap beneath the price chart, using a zero line, green above the average, and red below. When the maximum exceeds 200%, use a logarithmic price ratio scale labeled in percentages. Circle and label the same date with its year and signed percentage. Score each completed gap against the population mean and standard deviation of the full gap history. Show that z-score for the fresh spot beside the chart, for the inspected day in the readout, and as the right axis.
+- The mouse wheel zooms both charts together. Drag moves both, as does the bar under either chart. Shift-drag or right-drag zooms both to the time span inside the box, and double-click restores All. If zoom excludes the selected date, mark the lowest gap in the visible range without changing the calculator. Selecting a year outside the range restores All. Keep the homepage maximum and minimum independent of selections. Omit cycle bars and cycle presets.
 
 ## Data files and acceptance checks
 

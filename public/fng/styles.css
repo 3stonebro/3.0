@@ -1,3 +1,4 @@
+.page-fng {
 .lead {
   max-width: 38em;
   margin: 8px 0 0;
@@ -51,7 +52,7 @@
   height: clamp(140px, 24vw, 240px);
   display: flex;
   align-items: flex-end;
-  border-bottom: 1px solid #dedbd3;
+  border-bottom: 1px solid #373630;
 }
 
 .meter i {
@@ -66,7 +67,7 @@
 .band[aria-pressed="true"] .bar-share { color: var(--card-ink); font-weight: 600; }
 
 .band[aria-pressed="true"] .meter i {
-  outline: 2px solid #8a5a08;
+  outline: 2px solid #f3f0e8;
   outline-offset: 2px;
 }
 
@@ -121,7 +122,7 @@
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #e4a322;
+  color: #bdb8ad;
 }
 
 .today-range b {
@@ -135,7 +136,7 @@
 .today-where { font-size: 16px; }
 
 .today-tag {
-  color: #8a5a08;
+  color: #f3f0e8;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -150,10 +151,10 @@
   padding: 2px 0;
 }
 
-.today-range { box-shadow: inset 6px 0 0 #e4a322; }
+.today-range { box-shadow: inset 6px 0 0 #aba391; border: 1px solid rgba(243, 240, 232, 0.14); }
 
 .band[data-today="true"] .meter i {
-  box-shadow: 0 0 0 3px #e4a322;
+  box-shadow: 0 0 0 3px #f3f0e8;
 }
 
 .hist-detail {
@@ -164,12 +165,12 @@
 
 .plot.tall { height: clamp(380px, 54vh, 560px); }
 
-.swatch.up { background: #1e7a4d; }
-.swatch.down { background: #a33b32; }
-.swatch.market { background: #242424; }
+.swatch.up { background: #75d6a6; }
+.swatch.down { background: #fa9c91; }
+.swatch.market { background: #f3f0e8; }
 .swatch.raw { background: #baa47a; }
-.swatch.index { background: #8a5a08; }
-.swatch.btc { background: #1e7a4d; }
+.swatch.index { background: linear-gradient(#75d6a6, #fa9c91); }
+.swatch.btc { background: #8ccce9; }
 
 .legend button {
   display: inline-flex;
@@ -199,7 +200,7 @@
 #px-ranges button { padding: 5px 9px; border-radius: 6px; font-size: 13px; }
 #index-ranges [aria-pressed="true"],
 #z-ranges [aria-pressed="true"],
-#px-ranges [aria-pressed="true"] { background: #222; color: white; }
+#px-ranges [aria-pressed="true"] { background: #3a3832; color: #f3f0e8; }
 
 .method a { color: var(--gold-2); }
 
@@ -222,4 +223,5 @@
 @media (max-width: 720px) {
   .meter { height: clamp(120px, 42vw, 180px); }
   .hist { gap: clamp(3px, 1.2vw, 6px); }
+}
 }

@@ -10,15 +10,15 @@
 
 ## Running the dashboards
 
-Run `npm start` from the project root with a recent Node.js release (tested on Node 26). Open the URLs printed by the server. The default port is 8787. Run `npm test` for calculation tests.
+Run `npm start` from the project root with a recent Node.js release (tested on Node 26). That builds the React client with Vite, then starts the Node server. Open the URLs printed by the server. The default port is 8787. Run `npm test` for calculation tests. `npm run server` starts the API when `dist/` is already built.
 
 | Dashboard | Web files | Calculations | Saved results |
 | --- | --- | --- | --- |
-| [MVRV](http://localhost:8787/mvrv/) | public/mvrv | lib/mvrv | output/mvrv/series.json |
-| [200-week MA](http://localhost:8787/200wma/) | public/200wma | lib/200wma | output/200wma/btc-200wma.csv and .json |
-| [Fear & Greed](http://localhost:8787/fng/) | public/fng | lib/fng | output/fng/series.json |
+| [MVRV](http://localhost:8787/mvrv/) | client/src/pages/MvrvPage.jsx, public/mvrv/app.js | lib/mvrv | output/mvrv/series.json |
+| [200-week MA](http://localhost:8787/200wma/) | client/src/pages/WmaPage.jsx, public/200wma/app.js | lib/200wma | output/200wma/btc-200wma.csv and .json |
+| [Fear & Greed](http://localhost:8787/fng/) | client/src/pages/FngPage.jsx, public/fng/app.js | lib/fng | output/fng/series.json |
 
-The [homepage](http://localhost:8787/) links to the dashboards. Each dashboard has a Home link. The dashboards use public/shared for styling and the icon. Serve them through server.js because the browser needs the local API.
+The [homepage](http://localhost:8787/) is `client/src/pages/Home.jsx`. Each dashboard has a Home link. React Router serves `/`, `/mvrv`, `/200wma`, and `/fng`. Chart drawing stays in the `public/*/app.js` controllers, which mount when a page opens and stop their timers when it closes. Shared styling, the icon, and the z-score helper stay in `public/shared`. `server.js` serves the Vite build in `dist/` plus the local API.
 
 The shared input cache is data/history.json. At startup and every ten minutes the server requests daily BTC history from [Coin Metrics](https://community.coinmetrics.io/). The server writes results on loading the cache and after successful refreshes. Leave it running for automatic updates. Weekly averages change once a new completed Sunday is available or source history is revised.
 

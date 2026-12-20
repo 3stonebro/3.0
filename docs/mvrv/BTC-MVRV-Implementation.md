@@ -6,7 +6,7 @@
 
 ## Runtime
 
-Run `npm start` from the repository root. The Node server serves `public/mvrv/index.html` at `/mvrv/`. It loads the shared daily cache and checks Coin Metrics on startup and every ten minutes. Use `public/shared/styles.css` for common layout, `comparison.js` for snapshot and scenario formatting, and `year-lows.js` for table selection. Keep the calculator and yearly table independent of chart zoom.
+Run `npm start` from the repository root. That builds the React client and serves it at `/mvrv/`. The page is `client/src/pages/MvrvPage.jsx`; `mountMvrv` in `public/mvrv/app.js` draws the chart. The server loads the shared daily cache and checks Coin Metrics on startup and every ten minutes. Use `public/shared/styles.css` for common layout, `comparison.js` for snapshot and scenario formatting, and `year-lows.js` for table selection. Keep the calculator and yearly table independent of chart zoom.
 
 ## Calculation pipeline
 
@@ -25,15 +25,15 @@ Run `npm start` from the repository root. The Node server serves `public/mvrv/in
 
 ## Rendering and refresh
 
-`public/shared/home.js` reads all returned daily scores every ten minutes. Render a gold SVG line on a linear axis, a zero baseline and a labeled minimum. Use the earliest occurrence for ties. The card headline uses `last.z`.
+`client/src/pages/Home.jsx` reads all returned daily scores every ten minutes and `/api/live` every five seconds. Render the score in green above zero and red below on a linear axis, with a zero baseline and labeled maximum and minimum scores. Use the earliest occurrence for ties. The card headline uses the live `z`, and the line ends on that live point.
 
-`paintBase` plots capitalization and score history. `paintOverlay` draws the target, selection and pointer markers. Use 1Y, 4Y and All as viewport filters only. `renderAnswer` applies the numeric or slider target. Use the unrounded live score for reset. `poll` checks the daily date and reloads the series on rollover.
+`paintBase` plots capitalization and score history. `paintOverlay` draws the target, selection and pointer markers. Use 1Y, 4Y, and All as viewport filters. The mouse wheel zooms that same time window around the pointer. Drag moves it, as does the bar under the chart. Shift-drag or right-drag zooms to the time span inside the box, and double-click restores All. A custom window clears the pressed range. Zooming alone preserves the scenario. `renderAnswer` applies the numeric or slider target. Use the unrounded live score for reset. `poll` checks the daily date and reloads the series on rollover.
 
 ## Yearly selection and chart markers
 
 Use the classic reference years 2011, 2015, 2018 and 2022 plus the latest year to date. Find the earliest minimum daily Z-score within each calendar window. Use the five-decimal historical series before rounding to two decimals for display. Mark incomplete windows unavailable. Exclude live quotes from these calculations.
 
-Circle the selected observation and label its year and Z-score. Draw a horizontal guide for the target. Selecting an off-screen year restores All. Changing the time range alone preserves the scenario. The homepage always marks the full-history minimum independently of dashboard selections. Omit cycle bars and cycle presets.
+Circle the selected observation and label its year and Z-score. Draw a horizontal guide for the target. Selecting an off-screen year restores All. Changing the time range alone preserves the scenario. The homepage always marks the full-history maximum and minimum independently of dashboard selections. Omit cycle bars and cycle presets.
 
 ## Data and calculations
 
@@ -55,7 +55,7 @@ The server reads the shared cache at `data/history.json` and writes `output/mvrv
 
 ## Acceptance checks
 
-- Confirm that the homepage includes pre-2020 data and the labeled minimum matches the entire displayed series.
+- Confirm that the homepage includes pre-2020 data and the labeled maximum and minimum match the entire displayed series.
 - Select 2022 and verify the marked date, historical price and calculated scenario. Change the range without changing the target.
 - Zero returns realized price. Reset reproduces the current BTC quote within one cent. Reject non-finite inputs and negative implied prices.
 - With R = $1 trillion, σ = $500 billion and S = 20 million BTC, a target of −0.36 yields $41,000 and an 18% discount.

@@ -1,3 +1,7 @@
-.gap-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;margin:20px 6px 8px;border-top:1px solid #dedbd3;padding-top:16px}
+.page-wma {
+.gap-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin:20px 6px 8px;border-top:1px solid var(--line);padding-top:16px}
+.gap-z{color:var(--muted);font-size:13px}
+.gap-z b{margin-left:6px;font:500 22px var(--mono);letter-spacing:-.03em}
 #readout{font-size:13px;font-variant-numeric:tabular-nums}
 .gap-plot{height:230px}
+}

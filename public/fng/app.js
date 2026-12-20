@@ -1,3 +1,6 @@
+import {ink, signGradient} from '../shared/palette.js'
+import {applyWheelZoom, bindChartGestures, sliceSpan} from '../shared/zoom.js'
+
 const $ = (id) => document.getElementById(id)
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
@@ -35,6 +38,11 @@ const BAND_COLORS = ["#8c3030", "#c45c49", "#d98962", "#e0b15a", "#cabb7a", "#a8
 
 const view = {}
 const indexView = {}
+let mountId = 0
+let paceSpan = { start: 0, end: Infinity }
+let indexSpan = { start: 0, end: Infinity }
+let syncPace = () => {}
+let syncIndex = () => {}
 
 function classify(value) {
   if (value <= 25) return "Extreme Fear"
@@ -593,17 +601,47 @@ function niceTicks(min, max) {
 }
 
 function emptyChart(ctx, width, height) {
-  ctx.fillStyle = "#7a756c"
+  ctx.fillStyle = ink.label
   ctx.font = "14px IBM Plex Sans, sans-serif"
   ctx.textAlign = "center"
   ctx.textBaseline = "middle"
   ctx.fillText("All series are hidden", width / 2, height / 2)
 }
 
+function labelDates(ctx, points, plot, xOf) {
+  const t0 = Date.parse(points[0].date + "T00:00:00Z")
+  const t1 = Date.parse(points[points.length - 1].date + "T00:00:00Z")
+  ctx.fillStyle = ink.label
+  ctx.textAlign = "center"
+  ctx.textBaseline = "top"
+  if ((t1 - t0) / 31557600000 > 6) {
+    const startYear = Number(points[0].date.slice(0, 4))
+    const endYear = Number(points[points.length - 1].date.slice(0, 4))
+    let lastLabelX = -Infinity
+    for (let year = startYear; year <= endYear; year += 1) {
+      const x = xOf(year === startYear ? points[0].date : `${year}-01-01`)
+      if (x < plot.l + 18 || x > plot.r - 18) continue
+      if (x - lastLabelX < 48) continue
+      ctx.fillText(String(year), x, plot.b + 8)
+      lastLabelX = x
+    }
+    return
+  }
+  const count = Math.max(2, Math.floor(plot.w / 78))
+  for (let i = 0; i <= count; i += 1) {
+    const time = new Date(t0 + ((t1 - t0) * i) / count)
+    const label = time.toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" })
+    ctx.fillText(label, plot.l + (plot.w * i) / count, plot.b + 8)
+  }
+}
+
 function paint() {
   const canvas = $("chart")
+  const host = $("plot")
+  if (!canvas?.isConnected || !host?.isConnected) return
+  syncPace()
   const show = shown.pace
-  const { width, height, dpr } = fit(canvas, $("plot"))
+  const { width, height, dpr } = fit(canvas, host)
   const ctx = canvas.getContext("2d")
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.clearRect(0, 0, width, height)
@@ -615,7 +653,7 @@ function paint() {
     view.points = []
     return
   }
-  const points = displayPoints().filter((point) => {
+  const points = sliceSpan(displayPoints(), paceSpan).filter((point) => {
     if (show.raw && point.velocityZ != null) return true
     if (show.avg && paceZOf(point) != null) return true
     if (show.pricePct && pricePaceZOf(point) != null) return true
@@ -683,7 +721,7 @@ function paint() {
   ctx.rect(plot.l, plot.t, plot.w, plot.h)
   ctx.clip()
 
-  ctx.strokeStyle = "rgba(26, 25, 22, 0.06)"
+  ctx.strokeStyle = ink.grid
   ctx.lineWidth = 1
   if (drawPct) {
     for (let tick = -limit; tick <= limit; tick += limit / 2) {
@@ -707,7 +745,7 @@ function paint() {
 
   const endYear = Number(points[points.length - 1].date.slice(0, 4))
   const startYear = Number(points[0].date.slice(0, 4))
-  ctx.strokeStyle = "rgba(26, 25, 22, 0.045)"
+  ctx.strokeStyle = ink.grid
   for (let year = startYear + 1; year <= endYear; year += 1) {
     const x = xOf(`${year}-01-01`)
     if (x < plot.l || x > plot.r) continue
@@ -737,14 +775,14 @@ function paint() {
     }
     ctx.stroke()
   }
-  if (drawPrice) stroke((point) => (point.price > 0 ? point.price : null), yPrice, "#22211e", 1.7)
-  if (show.raw) stroke((point) => point.velocityZ, yPace, "rgba(186, 164, 122, 0.95)", 1)
-  if (show.pricePct) stroke(pricePaceZOf, yPace, "#1e7a4d", 2.2)
-  if (show.avg) stroke(paceZOf, yPace, "#8a5a08", 2.4)
+  if (drawPrice) stroke((point) => (point.price > 0 ? point.price : null), yPrice, ink.price, 1.7)
+  if (show.raw) stroke((point) => point.velocityZ, yPace, ink.raw, 1)
+  if (show.pricePct) stroke(pricePaceZOf, yPace, ink.series, 2.2)
+  if (show.avg) stroke(paceZOf, yPace, signGradient(ctx, yPace(0), plot.t, plot.b), 2.4)
 
   if (drawPct) {
     ctx.setLineDash([3, 3])
-    ctx.strokeStyle = "rgba(26, 25, 22, 0.45)"
+    ctx.strokeStyle = ink.zero
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(plot.l, yPace(0))
@@ -755,7 +793,7 @@ function paint() {
   ctx.restore()
 
   ctx.font = "11px IBM Plex Sans, sans-serif"
-  ctx.fillStyle = "#7a756c"
+  ctx.fillStyle = ink.label
   ctx.textBaseline = "middle"
   if (drawPrice) {
     ctx.textAlign = "right"
@@ -775,16 +813,7 @@ function paint() {
       ctx.fillText(fmtZ(tick), plot.r + 8, yPace(tick))
     }
   }
-  ctx.textAlign = "center"
-  ctx.textBaseline = "top"
-  let lastLabelX = -Infinity
-  for (let year = startYear; year <= endYear; year += 1) {
-    const x = xOf(year === startYear ? points[0].date : `${year}-01-01`)
-    if (x < plot.l + 18 || x > plot.r - 18) continue
-    if (x - lastLabelX < 48) continue
-    ctx.fillText(String(year), x, plot.b + 8)
-    lastLabelX = x
-  }
+  labelDates(ctx, points, plot, xOf)
 
   if (state.hover != null) paintHover()
 }
@@ -801,7 +830,7 @@ function paintHover() {
   ctx.beginPath()
   ctx.rect(plot.l, plot.t, plot.w, plot.h)
   ctx.clip()
-  ctx.strokeStyle = "rgba(26, 25, 22, 0.35)"
+  ctx.strokeStyle = ink.hover
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(x, plot.t)
@@ -814,10 +843,10 @@ function paintHover() {
     ctx.arc(x, y, 3.5, 0, Math.PI * 2)
     ctx.fill()
   }
-  if (drawPct && show.raw && point.velocityZ != null) dot(yPace(point.velocityZ), "#baa47a")
-  if (drawPct && show.pricePct && pricePaceZOf(point) != null) dot(yPace(pricePaceZOf(point)), "#1e7a4d")
-  if (drawPct && show.avg && paceZOf(point) != null) dot(yPace(paceZOf(point)), "#8a5a08")
-  if (drawPrice && point.price > 0) dot(yPrice(point.price), "#22211e")
+  if (drawPct && show.raw && point.velocityZ != null) dot(yPace(point.velocityZ), ink.raw)
+  if (drawPct && show.pricePct && pricePaceZOf(point) != null) dot(yPace(pricePaceZOf(point)), ink.series)
+  if (drawPct && show.avg && paceZOf(point) != null) dot(yPace(paceZOf(point)), point && paceZOf(point) < 0 ? ink.down : ink.up)
+  if (drawPrice && point.price > 0) dot(yPrice(point.price), ink.price)
   ctx.restore()
 }
 
@@ -884,8 +913,11 @@ function fmtTick(n) {
 
 function paintIndex() {
   const canvas = $("index-chart")
+  const host = $("index-plot")
+  if (!canvas?.isConnected || !host?.isConnected) return
+  syncIndex()
   const show = shown.index
-  const { width, height, dpr } = fit(canvas, $("index-plot"))
+  const { width, height, dpr } = fit(canvas, host)
   const ctx = canvas.getContext("2d")
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.clearRect(0, 0, width, height)
@@ -897,7 +929,7 @@ function paintIndex() {
     indexView.points = []
     return
   }
-  const points = displayPoints().filter((point) => {
+  const points = sliceSpan(displayPoints(), indexSpan).filter((point) => {
     if (show.raw && point.value != null) return true
     if (show.avg && averageOf(point) != null) return true
     if (show.price && point.price > 0) return true
@@ -958,7 +990,7 @@ function paintIndex() {
   ctx.rect(plot.l, plot.t, plot.w, plot.h)
   ctx.clip()
   ctx.lineWidth = 1
-  ctx.strokeStyle = "rgba(26, 25, 22, 0.06)"
+  ctx.strokeStyle = ink.grid
   if (drawIndex) {
     for (const tick of indexTicks) {
       const y = yIndex(tick)
@@ -980,7 +1012,7 @@ function paintIndex() {
   }
   const endYear = Number(points[points.length - 1].date.slice(0, 4))
   const startYear = Number(points[0].date.slice(0, 4))
-  ctx.strokeStyle = "rgba(26, 25, 22, 0.045)"
+  ctx.strokeStyle = ink.grid
   for (let year = startYear + 1; year <= endYear; year += 1) {
     const x = xOf(`${year}-01-01`)
     if (x < plot.l || x > plot.r) continue
@@ -994,9 +1026,9 @@ function paintIndex() {
   if (drawIndex) {
     const bandTop = yIndex(todayBand.max)
     const bandBottom = yIndex(todayBand.min)
-    ctx.fillStyle = "rgba(228, 163, 34, 0.22)"
+    ctx.fillStyle = BAND_COLORS[state.data.latest.band] + "33"
     ctx.fillRect(plot.l, bandTop, plot.w, bandBottom - bandTop)
-    ctx.strokeStyle = "#e4a322"
+    ctx.strokeStyle = BAND_COLORS[state.data.latest.band]
     ctx.lineWidth = 1.5
     ctx.beginPath()
     ctx.moveTo(plot.l, bandTop)
@@ -1026,9 +1058,9 @@ function paintIndex() {
     }
     ctx.stroke()
   }
-  if (drawPrice) stroke((point) => (point.price > 0 ? point.price : null), yPrice, "#22211e", 1.7)
-  if (show.raw) stroke((point) => point.value, yIndex, "rgba(186, 164, 122, 0.95)", 1)
-  if (show.avg) stroke(averageOf, yIndex, "#8a5a08", 2.4)
+  if (drawPrice) stroke((point) => (point.price > 0 ? point.price : null), yPrice, ink.price, 1.7)
+  if (show.raw) stroke((point) => point.value, yIndex, ink.raw, 1)
+  if (show.avg) stroke(averageOf, yIndex, "#e7d7a1", 2.4)
 
   const latestPoint = points[points.length - 1]
   ctx.restore()
@@ -1042,21 +1074,21 @@ function paintIndex() {
     const markWidth = ctx.measureText(mark).width
     const markRight = Math.min(markX - 12, plot.r - 8)
     const markLeft = Math.max(plot.l + 8, markRight - markWidth)
-    ctx.fillStyle = "rgba(255, 252, 246, 0.92)"
-    ctx.fillRect(markLeft - 6, markY - 11, markRight - markLeft + 12, 22)
     ctx.fillStyle = "#1c1b18"
+    ctx.fillRect(markLeft - 6, markY - 11, markRight - markLeft + 12, 22)
+    ctx.fillStyle = ink.price
     ctx.fillText(mark, markRight, markY)
     ctx.beginPath()
-    ctx.fillStyle = "#e4a322"
+    ctx.fillStyle = BAND_COLORS[state.data.latest.band]
     ctx.arc(markX, markY, 5, 0, Math.PI * 2)
     ctx.fill()
     ctx.lineWidth = 2
-    ctx.strokeStyle = "#1c1b18"
+    ctx.strokeStyle = ink.card
     ctx.stroke()
   }
 
   ctx.font = "11px IBM Plex Sans, sans-serif"
-  ctx.fillStyle = "#7a756c"
+  ctx.fillStyle = ink.label
   ctx.textBaseline = "middle"
   if (drawPrice) {
     ctx.textAlign = "right"
@@ -1072,24 +1104,14 @@ function paintIndex() {
   }
   if (drawIndex) {
     ctx.textAlign = "left"
-    ctx.fillStyle = "#8a5a08"
+    ctx.fillStyle = ink.label
     for (const tick of indexTicks) {
       const y = yIndex(tick)
       if (y < plot.t + 8 || y > plot.b - 8) continue
       ctx.fillText(fmtTick(tick), plot.r + 8, y)
     }
   }
-  ctx.fillStyle = "#7a756c"
-  ctx.textAlign = "center"
-  ctx.textBaseline = "top"
-  let lastLabelX = -Infinity
-  for (let year = startYear; year <= endYear; year += 1) {
-    const x = xOf(year === startYear ? points[0].date : `${year}-01-01`)
-    if (x < plot.l + 18 || x > plot.r - 18) continue
-    if (x - lastLabelX < 48) continue
-    ctx.fillText(String(year), x, plot.b + 8)
-    lastLabelX = x
-  }
+  labelDates(ctx, points, plot, xOf)
   if (state.indexHover != null) paintIndexHover()
 }
 
@@ -1105,7 +1127,7 @@ function paintIndexHover() {
   ctx.beginPath()
   ctx.rect(plot.l, plot.t, plot.w, plot.h)
   ctx.clip()
-  ctx.strokeStyle = "rgba(26, 25, 22, 0.35)"
+  ctx.strokeStyle = ink.hover
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(x, plot.t)
@@ -1118,9 +1140,9 @@ function paintIndexHover() {
     ctx.arc(x, y, 3.5, 0, Math.PI * 2)
     ctx.fill()
   }
-  if (drawIndex && show.raw && point.value != null) dot(yIndex(point.value), "#baa47a")
-  if (drawIndex && show.avg && averageOf(point) != null) dot(yIndex(averageOf(point)), "#8a5a08")
-  if (drawPrice && point.price > 0) dot(yPrice(point.price), "#22211e")
+  if (drawIndex && show.raw && point.value != null) dot(yIndex(point.value), ink.raw)
+  if (drawIndex && show.avg && averageOf(point) != null) dot(yIndex(averageOf(point)), "#e7d7a1")
+  if (drawPrice && point.price > 0) dot(yPrice(point.price), ink.price)
   ctx.restore()
 }
 
@@ -1237,11 +1259,13 @@ function showApp() {
 }
 
 async function boot() {
+  const id = mountId
   try {
     const [data, live] = await Promise.all([
       getJSON("/api/fng"),
       getJSON("/api/live").catch(() => null),
     ])
+    if (id !== mountId) return
     state.data = data
     state.live = live
     state.points = rowsFrom(data)
@@ -1254,10 +1278,12 @@ async function boot() {
     renderHeader()
     renderMethod()
     requestAnimationFrame(() => {
+      if (id !== mountId) return
       paint()
       paintIndex()
     })
   } catch (error) {
+    if (id !== mountId) return
     $("boot").replaceChildren(document.createTextNode("The Fear & Greed history didn’t load. "))
     const button = el("button", null, "Retry")
     button.type = "button"
@@ -1272,8 +1298,11 @@ async function boot() {
 
 async function pollLive() {
   if (!state.data) return
+  const id = mountId
   try {
-    state.live = await getJSON("/api/live")
+    const live = await getJSON("/api/live")
+    if (id !== mountId) return
+    state.live = live
     state.fails = 0
     $("status").textContent = ""
     renderHeader()
@@ -1283,6 +1312,7 @@ async function pollLive() {
       paintIndex()
     }
   } catch {
+    if (id !== mountId) return
     state.fails += 1
     if (state.fails > 2) $("status").textContent = "Live price paused. Showing the last close."
   }
@@ -1290,8 +1320,10 @@ async function pollLive() {
 
 async function pollSeries() {
   if (!state.data) return
+  const id = mountId
   try {
     const data = await getJSON("/api/fng")
+    if (id !== mountId) return
     if (data.to !== state.data.to || data.latest.value !== state.data.latest.value) {
       state.data = data
       state.points = rowsFrom(data)
@@ -1311,65 +1343,181 @@ async function pollSeries() {
 }
 
 function bindLegend(id, group, repaint) {
-  $(id).addEventListener("click", (event) => {
+  const root = $(id)
+  const onClick = (event) => {
     const button = event.target.closest("button[data-series]")
-    if (!button || !$(id).contains(button)) return
+    if (!button || !root.contains(button)) return
     const key = button.dataset.series
     shown[group][key] = !shown[group][key]
     button.setAttribute("aria-pressed", String(shown[group][key]))
     repaint()
+  }
+  root.addEventListener("click", onClick)
+  return () => root.removeEventListener("click", onClick)
+}
+
+function listen(cleanups, el, type, fn, options) {
+  el.addEventListener(type, fn, options)
+  cleanups.push(() => el.removeEventListener(type, fn))
+}
+
+function readWindow(span) {
+  const count = displayPoints().length
+  if (count < 2) return null
+  const end = Math.min(count, Number.isFinite(span.end) ? span.end : count)
+  return { count, start: Math.min(span.start || 0, Math.max(0, end - 2)), end }
+}
+
+function writeWindow(span, next, clear) {
+  const count = displayPoints().length
+  span.start = next.start
+  span.end = next.end >= count ? Infinity : next.end
+  clear()
+}
+
+function frameGeometry(frame, el) {
+  if (!frame.plot) return null
+  return { plotLeft: frame.plot.l, plotRight: el.clientWidth - frame.plot.r }
+}
+
+function zoomSpan(event, span, frame, clear) {
+  const all = displayPoints()
+  if (all.length < 2) {
+    event.preventDefault()
+    return
+  }
+  const end = Math.min(all.length, Number.isFinite(span.end) ? span.end : all.length)
+  const next = applyWheelZoom(event, {
+    plotLeft: frame.plot?.l ?? 64,
+    plotRight: frame.plot ? event.currentTarget.clientWidth - frame.plot.r : 48,
+    count: all.length,
+    start: Math.min(span.start || 0, Math.max(0, end - 2)),
+    end,
   })
+  if (!next) return
+  span.start = next.start
+  span.end = next.end >= all.length ? Infinity : next.end
+  clear()
 }
 
-bindLegend("index-legend-row", "index", () => {
-  state.indexHover = null
-  $("index-tip").hidden = true
-  paintIndex()
-})
-bindLegend("pace-legend", "pace", () => {
+export function mountFng() {
+  mountId += 1
+  const id = mountId
+  state.data = null
+  state.points = []
+  state.live = null
+  state.window = 7
+  state.indexWindow = 7
+  state.zWindow = 7
+  state.pxWindow = 7
   state.hover = null
-  $("tip").hidden = true
-  paint()
-})
+  state.indexHover = null
+  state.band = null
+  state.zBand = null
+  state.zBars = []
+  state.pxBand = null
+  state.pxBars = []
+  state.fails = 0
+  shown.index = { raw: true, avg: true, price: true }
+  shown.pace = { raw: true, avg: true, price: true, pricePct: true }
+  shown.bands = Array(10).fill(true)
+  shown.zBands = Array(10).fill(true)
+  shown.pxBands = Array(10).fill(true)
+  view.points = []
+  indexView.points = []
+  paceSpan = { start: 0, end: Infinity }
+  indexSpan = { start: 0, end: Infinity }
 
-for (const button of document.querySelectorAll("#ranges button")) {
-  button.addEventListener("click", () => setWindow(Number(button.dataset.window)))
+  const cleanups = []
+  cleanups.push(bindLegend("index-legend-row", "index", () => {
+    state.indexHover = null
+    $("index-tip").hidden = true
+    paintIndex()
+  }))
+  cleanups.push(bindLegend("pace-legend", "pace", () => {
+    state.hover = null
+    $("tip").hidden = true
+    paint()
+  }))
+  for (const button of document.querySelectorAll("#ranges button")) {
+    listen(cleanups, button, "click", () => setWindow(Number(button.dataset.window)))
+  }
+  for (const button of document.querySelectorAll("#index-ranges button")) {
+    listen(cleanups, button, "click", () => setIndexWindow(Number(button.dataset.window)))
+  }
+  for (const button of document.querySelectorAll("#z-ranges button")) {
+    listen(cleanups, button, "click", () => setZWindow(Number(button.dataset.window)))
+  }
+  for (const button of document.querySelectorAll("#px-ranges button")) {
+    listen(cleanups, button, "click", () => setPxWindow(Number(button.dataset.window)))
+  }
+  const plot = $("plot")
+  const indexPlot = $("index-plot")
+  const chart = $("chart")
+  const indexChart = $("index-chart")
+  const clearPace = () => {
+    state.hover = null
+    $("tip").hidden = true
+    paint()
+  }
+  const clearIndex = () => {
+    state.indexHover = null
+    $("index-tip").hidden = true
+    paintIndex()
+  }
+  listen(cleanups, plot, "wheel", (event) => zoomSpan(event, paceSpan, view, clearPace), { passive: false })
+  listen(cleanups, indexPlot, "wheel", (event) => zoomSpan(event, indexSpan, indexView, clearIndex), { passive: false })
+  const paceGesture = bindChartGestures(plot, {
+    geometry: () => frameGeometry(view, plot),
+    readSpan: () => readWindow(paceSpan),
+    writeSpan: (next) => writeWindow(paceSpan, next, clearPace),
+    reset: () => writeWindow(paceSpan, { start: 0, end: Infinity }, clearPace),
+    hover: onMove,
+    leave: hideTip,
+  })
+  syncPace = paceGesture.sync
+  cleanups.push(paceGesture)
+  const indexGesture = bindChartGestures(indexPlot, {
+    geometry: () => frameGeometry(indexView, indexPlot),
+    readSpan: () => readWindow(indexSpan),
+    writeSpan: (next) => writeWindow(indexSpan, next, clearIndex),
+    reset: () => writeWindow(indexSpan, { start: 0, end: Infinity }, clearIndex),
+    hover: onIndexMove,
+    leave: hideIndexTip,
+  })
+  syncIndex = indexGesture.sync
+  cleanups.push(indexGesture)
+  listen(cleanups, chart, "keydown", (event) => {
+    if (event.key === "ArrowRight") moveHover(1)
+    if (event.key === "ArrowLeft") moveHover(-1)
+  })
+  listen(cleanups, indexChart, "keydown", (event) => {
+    if (event.key === "ArrowRight") moveIndexHover(1)
+    if (event.key === "ArrowLeft") moveIndexHover(-1)
+  })
+  const paceObserver = new ResizeObserver(() => {
+    paint()
+    paintIndex()
+  })
+  paceObserver.observe(plot)
+  const indexObserver = new ResizeObserver(() => paintIndex())
+  indexObserver.observe(indexPlot)
+  document.fonts.ready.then(() => {
+    if (id !== mountId || !state.points.length) return
+    paint()
+    paintIndex()
+  })
+  const liveTimer = setInterval(pollLive, 15000)
+  const seriesTimer = setInterval(pollSeries, 10 * 60 * 1000)
+  boot()
+  return () => {
+    mountId += 1
+    clearInterval(liveTimer)
+    clearInterval(seriesTimer)
+    paceObserver.disconnect()
+    indexObserver.disconnect()
+    syncPace = () => {}
+    syncIndex = () => {}
+    for (const undo of cleanups) undo()
+  }
 }
-for (const button of document.querySelectorAll("#index-ranges button")) {
-  button.addEventListener("click", () => setIndexWindow(Number(button.dataset.window)))
-}
-for (const button of document.querySelectorAll("#z-ranges button")) {
-  button.addEventListener("click", () => setZWindow(Number(button.dataset.window)))
-}
-for (const button of document.querySelectorAll("#px-ranges button")) {
-  button.addEventListener("click", () => setPxWindow(Number(button.dataset.window)))
-}
-const plot = $("plot")
-plot.addEventListener("pointermove", onMove)
-plot.addEventListener("pointerdown", onMove)
-plot.addEventListener("pointerleave", hideTip)
-$("chart").addEventListener("keydown", (event) => {
-  if (event.key === "ArrowRight") moveHover(1)
-  if (event.key === "ArrowLeft") moveHover(-1)
-})
-const indexPlot = $("index-plot")
-indexPlot.addEventListener("pointermove", onIndexMove)
-indexPlot.addEventListener("pointerdown", onIndexMove)
-indexPlot.addEventListener("pointerleave", hideIndexTip)
-$("index-chart").addEventListener("keydown", (event) => {
-  if (event.key === "ArrowRight") moveIndexHover(1)
-  if (event.key === "ArrowLeft") moveIndexHover(-1)
-})
-new ResizeObserver(() => {
-  paint()
-  paintIndex()
-}).observe(plot)
-new ResizeObserver(() => paintIndex()).observe(indexPlot)
-document.fonts.ready.then(() => {
-  if (!state.points.length) return
-  paint()
-  paintIndex()
-})
-boot()
-setInterval(pollLive, 15000)
-setInterval(pollSeries, 10 * 60 * 1000)
